@@ -1,0 +1,51 @@
+{
+  "name": "@holger/world-map",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A reusable interactive world map JavaScript component",
+  "main": "dist/world-map.js",
+  "module": "dist/world-map.mjs",
+  "types": "dist/world-map.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/world-map.mjs",
+      "require": "./dist/world-map.js",
+      "types": "./dist/world-map.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "npm run build:js && npm run build:types",
+    "build:js": "rollup -c",
+    "build:types": "tsc --emitDeclarationOnly && cp src/world-map.d.ts dist/",
+    "dev": "npx http-server -p 3000",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "world-map",
+    "map",
+    "visualization",
+    "geo",
+    "interactive"
+  ],
+  "author": "Holger Hou",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/holger/world-map"
+  },
+  "bugs": {
+    "url": "https://github.com/holger/world-map/issues"
+  },
+  "homepage": "https://github.com/holger/world-map#readme",
+  "devDependencies": {
+    "@rollup/plugin-commonjs": "^25.0.7",
+    "@rollup/plugin-node-resolve": "^15.2.3",
+    "@rollup/plugin-terser": "^0.4.4",
+    "rollup": "^4.9.0",
+    "typescript": "^5.3.3"
+  }
+}
