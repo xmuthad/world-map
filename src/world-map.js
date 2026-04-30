@@ -34,6 +34,18 @@ const DEFAULTS = {
   boundsPadding: 50
 };
 
+const COUNTRY_CODE_FALLBACKS = {
+  Argentina: 'AR', Australia: 'AU', Austria: 'AT', Bangladesh: 'BD', Brazil: 'BR',
+  Canada: 'CA', Chile: 'CL', China: 'CN', Colombia: 'CO', Egypt: 'EG',
+  France: 'FR', Germany: 'DE', India: 'IN', Indonesia: 'ID', Iran: 'IR',
+  Italy: 'IT', Japan: 'JP', Kenya: 'KE', Mexico: 'MX', Netherlands: 'NL',
+  Nigeria: 'NG', Pakistan: 'PK', Poland: 'PL', Russia: 'RU',
+  'Saudi Arabia': 'SA', 'South Africa': 'ZA', 'South Korea': 'KR', Spain: 'ES',
+  Sweden: 'SE', Taiwan: 'TW', Thailand: 'TH', Turkey: 'TR', Ukraine: 'UA',
+  'United Kingdom': 'GB', 'United States of America': 'US', 'United States': 'US',
+  Vietnam: 'VN', 'Czech Republic': 'CZ', 'United Arab Emirates': 'AE'
+};
+
 /**
  * WorldMap Class
  * Creates an interactive, zoomable, pannable world map
@@ -53,6 +65,7 @@ export class WorldMap {
     this.selectedCountry = null;
     this.hoveredCountry = null;
     this.countryData = new Map();
+    this._countryIndex = new Map(); // id/code/name -> countryData
 
     // Event callbacks
     this._listeners = new Map();
@@ -157,6 +170,7 @@ export class WorldMap {
     const existingPaths = this.g.querySelectorAll('path[data-id]');
     existingPaths.forEach(path => path.remove());
     this.countryData.clear();
+    this._countryIndex.clear();
 
     // Project GeoJSON to SVG coordinates
     const features = geoJSON.features;
@@ -176,14 +190,21 @@ export class WorldMap {
       const countryId = `country-${index}`;
       path.setAttribute('data-id', countryId);
 
+      const inferredCode = feature.properties.iso_a2 || feature.properties.ISO_A2 || COUNTRY_CODE_FALLBACKS[feature.properties.name || feature.properties.NAME || ''] || '';
       const countryInfo = {
         id: countryId,
         name: feature.properties.name || feature.properties.NAME || '',
-        code: feature.properties.iso_a2 || feature.properties.ISO_A2 || '',
+        code: inferredCode,
         feature: feature
       };
 
       this.countryData.set(countryId, countryInfo);
+
+      // Build index for fast lookup
+      this._countryIndex.set(countryId, countryInfo);
+      if (countryInfo.code) this._countryIndex.set(String(countryInfo.code).toUpperCase(), countryInfo);
+      if (countryInfo.name) this._countryIndex.set(countryInfo.name, countryInfo);
+
       this.g.appendChild(path);
     });
 
@@ -202,7 +223,7 @@ export class WorldMap {
     // Validate URL
     try {
       const parsedUrl = new URL(url, window.location.origin);
-      if (!['http:', 'https:', 'data:'].includes(parsedUrl.protocol)) {
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
         throw new Error('Invalid URL protocol');
       }
     } catch (e) {
@@ -522,6 +543,9 @@ export class WorldMap {
   _onKeyDown(e) {
     if (!this.options.enablePan && !this.options.enableZoom) return;
 
+    // Ignore if focus is outside the map (avoid conflicts with other keyboard handlers)
+    if (!this.svg.contains(document.activeElement) && document.activeElement !== this.svg) return;
+
     const step = 20;
     const zoomFactor = 1.2;
 
@@ -751,14 +775,9 @@ export class WorldMap {
       this.selectedCountry = null;
     }
 
-    // Find country
-    let country = null;
-    for (const [id, data] of this.countryData) {
-      if (id === identifier || data.code === identifier || data.name === identifier) {
-        country = data;
-        break;
-      }
-    }
+    // Find country using index (O(1) instead of O(n))
+    const country = this._countryIndex.get(identifier)
+      || this._countryIndex.get(typeof identifier === 'string' ? identifier.toUpperCase() : identifier);
 
     if (country) {
       const path = this.g.querySelector(`path[data-id="${country.id}"]`);
@@ -769,19 +788,16 @@ export class WorldMap {
       }
     }
 
-    return country;
+    return country || null;
   }
 
   /**
    * Get country data
    */
   getCountry(identifier) {
-    for (const [id, data] of this.countryData) {
-      if (id === identifier || data.code === identifier || data.name === identifier) {
-        return data;
-      }
-    }
-    return null;
+    return this._countryIndex.get(identifier)
+      || this._countryIndex.get(typeof identifier === 'string' ? identifier.toUpperCase() : identifier)
+      || null;
   }
 
   /**
@@ -790,15 +806,13 @@ export class WorldMap {
    */
   _validateColor(color) {
     if (typeof color !== 'string') return false;
-    // Allow hex, rgb, rgba, hsl, hsla, and named colors
-    const validPatterns = [
-      /^#[0-9a-fA-F]{3,8}$/,  // hex
-      /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/,  // rgb
-      /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*[\d.]+\s*\)$/,  // rgba
-      /^hsl\(\s*\d+\s*,\s*\d+%?\s*,\s*\d+%?\s*\)$/,  // hsl
-      /^hsla\(\s*\d+\s*,\s*\d+%?\s*,\s*\d+%?\s*,\s*[\d.]+\s*\)$/  // hsla
-    ];
-    return validPatterns.some(pattern => pattern.test(color));
+    const s = color.trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return true;
+    if (/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(s)) return true;
+    if (/^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*[\d.]+\s*\)$/.test(s)) return true;
+    if (/^hsl\(\s*\d+\s*,\s*\d+%?\s*,\s*\d+%?\s*\)$/.test(s)) return true;
+    if (/^hsla\(\s*\d+\s*,\s*\d+%?\s*,\s*\d+%?\s*,\s*[\d.]+\s*\)$/.test(s)) return true;
+    return false;
   }
 
   /**
@@ -861,7 +875,10 @@ export class WorldMap {
       const normalized = (value - min) / (max - min || 1);
       try {
         const color = colorScale(normalized, value);
-        this.setCountryColor(code, color);
+        const country = this.getCountry(code);
+        if (country) {
+          this.setCountryColor(country.id, color);
+        }
       } catch (e) {
         this._emitError('setData', new Error(`Failed to get color for ${code}: ${e.message}`));
       }
@@ -974,6 +991,7 @@ export class WorldMap {
     // Clean up data structures
     this._listeners.clear();
     this.countryData.clear();
+    this._countryIndex.clear();
 
     // Reset references to help garbage collection
     this.svg = null;
